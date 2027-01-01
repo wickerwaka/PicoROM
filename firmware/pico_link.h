@@ -57,6 +57,12 @@ void pl_send_packet(const Packet *pkt);
 // its own. The host takes one packet per transfer, and drops any others sharing it.
 bool pl_tx_idle();
 
+// Stop accepting packets, so that the host's next send waits. Only call this from the packet handler.
+void pl_rx_hold();
+
+// Accept packets again after pl_rx_hold
+void pl_rx_resume();
+
 // Activity tracking
 bool pl_check_activity();
 

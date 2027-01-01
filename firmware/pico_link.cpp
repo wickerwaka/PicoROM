@@ -5,6 +5,7 @@
 #include <device/usbd_pvt.h>
 
 // usb_descriptors.c
+static constexpr uint8_t EPNUM_VENDOR_OUT = 0x01;
 static constexpr uint8_t EPNUM_VENDOR_IN = 0x81;
 
 static PacketHandler packet_handler = nullptr;
@@ -32,7 +33,7 @@ extern "C" void tud_vendor_rx_cb(uint8_t itf, uint8_t const *buffer, uint16_t bu
         }
     }
 
-    // Arm next transfer
+    // Arm next transfer. Does nothing after pl_rx_hold.
     tud_vendor_read_flush();
 }
 
@@ -55,6 +56,22 @@ static void usb_send(const void *data, size_t len)
 bool pl_tx_idle()
 {
     return tud_vendor_write_available() == CFG_TUD_VENDOR_TX_BUFSIZE && !usbd_edpt_busy(0, EPNUM_VENDOR_IN);
+}
+
+// TinyUSB arms the next transfer itself after tud_vendor_rx_cb, so leaving out tud_vendor_read_flush
+// is not enough to hold the host back. It can't arm an endpoint that is claimed.
+void pl_rx_hold()
+{
+    usbd_edpt_claim(0, EPNUM_VENDOR_OUT);
+}
+
+void pl_rx_resume()
+{
+    // A USB reset drops the claim and arms the endpoint again, then there is nothing to do here
+    if (usbd_edpt_release(0, EPNUM_VENDOR_OUT))
+    {
+        tud_vendor_read_flush();
+    }
 }
 
 void pl_send_packet(const Packet *pkt)
