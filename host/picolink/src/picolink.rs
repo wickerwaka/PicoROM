@@ -204,6 +204,26 @@ impl PicoLink {
         Ok(())
     }
 
+    /// Queue a packet and return without waiting for the device to take it, so that the caller can
+    /// keep receiving. Wait for send_pending to return false before the next send or submit.
+    pub fn submit(&mut self, packet: ReqPacket) -> Result<()> {
+        self.ep_out.submit(packet.encode()?.into());
+        Ok(())
+    }
+
+    /// Whether the device has yet to take the packet that was passed to submit
+    pub fn send_pending(&mut self) -> Result<bool> {
+        while self.ep_out.pending() > 0 {
+            match self.ep_out.wait_next_complete(Duration::ZERO) {
+                Some(completion) => completion
+                    .status
+                    .map_err(|e| anyhow!("USB send error: {:?}", e))?,
+                None => return Ok(true),
+            }
+        }
+        Ok(false)
+    }
+
     /// Receive a raw packet
     /// Err on port error or packet formatting
     /// None if data not received before deadline

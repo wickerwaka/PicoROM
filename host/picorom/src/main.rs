@@ -1,6 +1,7 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use std::time::Duration;
 
 mod commands;
 mod embedded_firmware;
@@ -104,6 +105,24 @@ enum Commands {
         value: String,
     },
 
+    /// Connect standard input and output to the program running on the target, over the debug link
+    ///
+    /// The program needs to support it, see the debug_link directory of the PicoROM repository.
+    /// Standard input is sent a line at a time when it is a terminal. Use Ctrl-C to exit, or Ctrl-D
+    /// (Ctrl-Z then Enter on Windows) at the start of a line.
+    Console {
+        /// PicoROM device name.
+        name: String,
+        /// Address of the 1KB debug link registers in this PicoROM, such as 0x1fc00. This is not the
+        /// CPU address: if two ROMs make up a 16-bit bus then it is half of the offset in the ROM.
+        #[arg(value_parser = clap_num::maybe_hex::<u32>)]
+        addr: u32,
+        /// Exit after the end of the input, once nothing has been received for this many seconds.
+        /// Without this, output is shown until Ctrl-C if the input is not a terminal.
+        #[arg(short, long, value_name = "SECONDS", value_parser = parse_seconds)]
+        idle_exit: Option<Duration>,
+    },
+
     /// Upload firmware to a PicoROM device
     Firmware {
         /// PicoROM device name (optional if only one device connected)
@@ -118,6 +137,11 @@ enum Commands {
         #[arg(long)]
         no_reboot: bool,
     },
+}
+
+fn parse_seconds(s: &str) -> Result<Duration, String> {
+    let seconds: f32 = s.parse().map_err(|_| "not a number".to_string())?;
+    Duration::try_from_secs_f32(seconds).map_err(|e| e.to_string())
 }
 
 fn main() -> Result<()> {
@@ -141,6 +165,11 @@ fn main() -> Result<()> {
         Commands::Set { name, param, value } => {
             commands::parameter::run_set(&name, &param, &value)?
         }
+        Commands::Console {
+            name,
+            addr,
+            idle_exit,
+        } => commands::console::run(&name, addr, idle_exit)?,
         Commands::Firmware {
             name,
             firmware,

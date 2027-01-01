@@ -27,3 +27,4 @@ hardware/**/production/backups/
 
 build/
 .cache/
+__pycache__/
