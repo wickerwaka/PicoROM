@@ -268,6 +268,10 @@ static void comms_in_push(uint8_t v)
     comms_reg->pending = 1;
     comms_in_fifo.push(v);
 
+    // Push before reading comms_in_empty_req. If the program empties the fifo in between then it
+    // would not be told about this byte.
+    __dmb();
+
     if (comms_in_empty_ack != comms_in_empty_req)
     {
         comms_reg->in_byte = comms_in_fifo.peek();
