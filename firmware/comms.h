@@ -61,6 +61,12 @@ struct FIFO
 
 void comms_begin_session(uint32_t addr, uint8_t *rom_base);
 void comms_end_session();
-bool comms_update(const uint8_t *data, uint32_t len, uint32_t timeout_ms);
+
+// Takes the payload of a CommsData packet. Call from the packet handler: if the program has no room for
+// all of it then the host is held back until it does. Never blocks.
+void comms_receive(const uint8_t *data, uint32_t len);
+
+// Moves data in both directions. Call from the main loop. Never blocks.
+void comms_update();
 
 #endif // COMMS_H

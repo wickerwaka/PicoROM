@@ -17,6 +17,16 @@ uint8_t comms_out_deferred_ack;
 uint8_t comms_in_empty_req;
 uint8_t comms_in_empty_ack;
 
+// How long the host is held back for while the program reads nothing, before its input is dropped
+static constexpr uint32_t COMMS_IN_TIMEOUT_MS = 5000;
+
+// The end of a CommsData packet that didn't fit in comms_in_fifo
+static uint8_t comms_in_backlog[MAX_PKT_PAYLOAD];
+static uint32_t comms_in_backlog_pos;
+static uint32_t comms_in_backlog_len;
+static absolute_time_t comms_in_deadline;
+static bool comms_in_timed_out;
+
 struct CommsRegisters
 {
     uint8_t magic[4];
@@ -228,6 +238,8 @@ void comms_begin_session(uint32_t addr, uint8_t *rom_base)
     comms_out_deferred_req = 0;
     comms_in_empty_ack = 0;
     comms_in_empty_req = 1;
+    comms_in_backlog_pos = comms_in_backlog_len = 0;
+    comms_in_timed_out = false;
     comms_reg_addr = (addr & ADDR_MASK & ~0x3ff);
     comms_reg = (CommsRegisters *)(rom_base + comms_reg_addr);
     comms_reg->active = 0;
@@ -251,37 +263,76 @@ void comms_end_session()
     comms_reg = nullptr;
 }
 
-bool comms_update(const uint8_t *data, uint32_t len, uint32_t timeout_ms)
+static void comms_in_push(uint8_t v)
 {
-    if (comms_reg == nullptr) return true;
+    comms_reg->pending = 1;
+    comms_in_fifo.push(v);
 
-    absolute_time_t end_time = make_timeout_time_ms(timeout_ms);
-
-    update_comms_out();
-
-    uint incount = 0;
-    while (incount < len)
+    if (comms_in_empty_ack != comms_in_empty_req)
     {
-        comms_reg->pending = 1;
-        do
-        {
-            update_comms_out();
-            if (absolute_time_diff_us(get_absolute_time(), end_time) < 0)
-            {
-                return false;
-            }
-        } while (comms_in_fifo.is_full());
+        comms_reg->in_byte = comms_in_fifo.peek();
+        comms_reg->in_seq++;
+        comms_in_empty_ack++;
+    }
+}
 
-        comms_in_fifo.push(data[incount]);
-        incount++;
+void comms_receive(const uint8_t *data, uint32_t len)
+{
+    if (comms_reg == nullptr) return;
 
-        if (comms_in_empty_ack != comms_in_empty_req)
-        {
-            comms_reg->in_byte = comms_in_fifo.peek();
-            comms_reg->in_seq++;
-            comms_in_empty_ack++;
-        }
+    // The host is held back while there is a backlog, so there is only one here if USB was reset
+    comms_in_backlog_pos = comms_in_backlog_len = 0;
+
+    while (len > 0 && !comms_in_fifo.is_full())
+    {
+        comms_in_push(*data++);
+        len--;
     }
 
-    return true;
+    if (len > 0)
+    {
+        comms_in_backlog_len = MIN(len, sizeof(comms_in_backlog));
+        memcpy(comms_in_backlog, data, comms_in_backlog_len);
+        comms_in_deadline = make_timeout_time_ms(COMMS_IN_TIMEOUT_MS);
+        pl_rx_hold();
+    }
+}
+
+// Moves the backlog into comms_in_fifo as the program reads, then lets the host send again
+static void update_comms_in()
+{
+    if (comms_in_backlog_pos == comms_in_backlog_len) return;
+
+    while (comms_in_backlog_pos < comms_in_backlog_len && !comms_in_fifo.is_full())
+    {
+        comms_in_push(comms_in_backlog[comms_in_backlog_pos++]);
+        comms_in_deadline = make_timeout_time_ms(COMMS_IN_TIMEOUT_MS);
+    }
+
+    // Commands wait behind the input, so give up on a program that has stopped reading
+    if (comms_in_backlog_pos < comms_in_backlog_len && time_reached(comms_in_deadline))
+    {
+        comms_in_backlog_pos = comms_in_backlog_len;
+        comms_in_timed_out = true;
+    }
+
+    if (comms_in_backlog_pos == comms_in_backlog_len)
+    {
+        pl_rx_resume();
+    }
+}
+
+void comms_update()
+{
+    if (comms_reg == nullptr) return;
+
+    update_comms_in();
+
+    if (comms_in_timed_out && pl_tx_idle())
+    {
+        comms_in_timed_out = false;
+        pl_send_error("Comms send timeout", 0, 0);
+    }
+
+    update_comms_out();
 }

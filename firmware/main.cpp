@@ -247,10 +247,7 @@ void handle_packet(const Packet *req)
 
     case PacketType::CommsData:
     {
-        if (!comms_update(req->payload, req->size, 5000))
-        {
-            pl_send_error("Comms send timeout", 0, 0);
-        }
+        comms_receive(req->payload, req->size);
         break;
     }
 
@@ -391,6 +388,6 @@ int main()
             tud_connect();
         }
 
-        comms_update(nullptr, 0, 5000);
+        comms_update();
     }
 }
