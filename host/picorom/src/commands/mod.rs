@@ -1,4 +1,5 @@
 pub mod commit;
+pub mod console;
 pub mod download;
 pub mod firmware;
 pub mod identify;

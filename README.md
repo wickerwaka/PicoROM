@@ -102,6 +102,20 @@ picorom: cpu_low.bin cpu_high.bin
 
 How you interface with each system's reset hardware will vary, and it may not always be possible to override the system's reset signal. The reset pin can also serve as a general-purpose controllable output.
 
+### Debug Link
+A program running on the target can communicate with your PC through the PicoROM, as if it had a serial port. This only needs the ROM socket, there is nothing else to connect. The `console` command connects it to your terminal:
+
+```console
+foo:~ $ picorom console cpu_low 0x1fc00
+Connected to 'cpu_low', Ctrl-C to exit.
+PicoROM debug link example
+> hello PicoROM
+Hello PicoROM!
+>
+```
+
+The program has to support this. The [debug_link](debug_link/README.md) directory has documentation, and C and assembly source code for the Z80, 68000 and x86/V30.
+
 ### Standalone Operation
 PicoROM draws power from either USB-C or the 5V VCC input at pin 32/28, allowing it to function as a standalone ROM without a USB connection.
 
